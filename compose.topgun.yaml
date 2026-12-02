@@ -1,0 +1,23 @@
+services:
+  db:
+    restart: unless-stopped
+  api:
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+    ports: !reset []
+    networks:
+      - default
+      - proxy-public
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy-public
+      traefik.http.routers.gameoftag-api.rule: Host(`gameoftag.slavetraders.tech`)
+      traefik.http.routers.gameoftag-api.entrypoints: websecure
+      traefik.http.routers.gameoftag-api.tls.certresolver: cloudflare
+      traefik.http.routers.gameoftag-api.service: gameoftag-api
+      traefik.http.services.gameoftag-api.loadbalancer.server.port: "8080"
+
+networks:
+  proxy-public:
+    external: true
