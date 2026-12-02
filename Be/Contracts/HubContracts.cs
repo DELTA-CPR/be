@@ -131,7 +131,7 @@ public sealed record PlayerHitEvent
     public PlayerStatus Status { get; init; }
     public DateTime HitAt { get; init; }
 
-    /// <summary>Timer mode: when the server respawns the player. QR mode: earliest time <c>ConfirmSpawn</c> is accepted.</summary>
+    /// <summary>Automatic timer deadline; valid home scans are accepted immediately in either mode.</summary>
     public DateTime? RespawnAt { get; init; }
 
     public RespawnMode RespawnMode { get; init; }

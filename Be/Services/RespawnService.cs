@@ -10,7 +10,7 @@ namespace Be.Services;
 
 /// <summary>
 /// Returns eliminated players to the game: automatically when <c>respawnAt</c> passes (timer mode) or when the
-/// player scans a spawn point after <c>respawnAt</c> (QR mode). Every transition is a conditional UPDATE, so with
+/// player scans a spawn point immediately (either mode). Every transition is a conditional UPDATE, so with
 /// several server instances each respawn is handled exactly once.
 /// </summary>
 public sealed class RespawnService(GameDbContext db, GameNotifier notifier, MatchService match, TimeProvider time)
@@ -53,80 +53,64 @@ public sealed class RespawnService(GameDbContext db, GameNotifier notifier, Matc
         }
     }
 
-    public async Task<ConfirmSpawnResult> ConfirmSpawnAsync(CallerIdentity caller, int spawnMarkerId, CancellationToken ct = default)
+    public Task<ConfirmSpawnResult> ConfirmSpawnAsync(CallerIdentity caller, int spawnMarkerId, CancellationToken ct = default)
+        => TryRespawnAsync(caller.RequireLinkedPlayer(), time.UtcNow(), ct, caller, spawnMarkerId);
+
+    private async Task<ConfirmSpawnResult> TryRespawnAsync(string playerId, DateTime now, CancellationToken ct,
+        CallerIdentity? caller = null, int? spawnMarkerId = null)
     {
-        var playerId = caller.RequireLinkedPlayer();
-        var session = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == caller.SessionId, ct)
+        var sessionId = caller?.SessionId ?? await db.Players.AsNoTracking()
+            .Where(p => p.Id == playerId).Select(p => p.SessionId).SingleOrDefaultAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Match-end UPDATEs wait for this transition. All paths lock session before player.
+        var session = (await db.Sessions
+            .FromSql($"""SELECT * FROM "Sessions" WHERE "Id" = {sessionId} FOR SHARE""")
+            .AsNoTracking().ToListAsync(ct)).SingleOrDefault()
             ?? throw GameException.NotFound(ErrorCodes.SessionNotFound);
-        if (session.Status != SessionStatus.Running)
+        var player = (await db.Players
+            .FromSql($"""SELECT * FROM "Players" WHERE "Id" = {playerId} AND "SessionId" = {session.Id} FOR UPDATE""")
+            .AsNoTracking().ToListAsync(ct)).SingleOrDefault();
+        if (player is null || (caller is not null &&
+            (caller.DeviceLinkId is null || player.DeviceLinkId != caller.DeviceLinkId)))
         {
-            return new ConfirmSpawnResult(false, null, ErrorCodes.SessionNotActive, null);
+            throw GameException.Forbidden(detail: "The caller is not linked to a registered player.");
         }
-
-        var player = await db.Players.AsNoTracking().SingleAsync(p => p.Id == playerId, ct);
-        if (session.Config.RespawnMode != RespawnMode.Qr)
+        now = time.UtcNow();
+        if (session.Status != SessionStatus.Running || session.EndsAt <= now)
         {
-            return new ConfirmSpawnResult(false, player.Status, ErrorCodes.SpawnConfirmationDisabled, null);
+            return new(false, player.Status, ErrorCodes.SessionNotActive, null);
         }
-
-        var spawn = await db.SpawnPoints.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.SessionId == session.Id && s.MarkerId == spawnMarkerId, ct);
-        if (spawn is null)
+        if (spawnMarkerId is { } marker)
         {
-            return new ConfirmSpawnResult(false, player.Status, ErrorCodes.NotASpawnMarker, null);
+            var spawn = await db.SpawnPoints.AsNoTracking()
+                .SingleOrDefaultAsync(s => s.SessionId == session.Id && s.MarkerId == marker, ct);
+            if (spawn is null) return new(false, player.Status, ErrorCodes.NotASpawnMarker, null);
+            if (spawn.TeamId is not null && spawn.TeamId != player.TeamId)
+                return new(false, player.Status, ErrorCodes.WrongTeamSpawn, null);
         }
-
-        if (spawn.TeamId is not null && spawn.TeamId != player.TeamId)
+        else if (session.Config.RespawnMode != RespawnMode.Timer || player.RespawnAt is null || player.RespawnAt > now)
         {
-            return new ConfirmSpawnResult(false, player.Status, ErrorCodes.WrongTeamSpawn, null);
+            return new(false, player.Status, ErrorCodes.RespawnNotReady, null);
         }
+        if (player.Status != PlayerStatus.Respawning)
+            return new(false, player.Status, ErrorCodes.RespawnNotReady, null);
 
-        var now = time.UtcNow();
-        if (player.Status != PlayerStatus.Respawning || player.RespawnAt > now)
-        {
-            return new ConfirmSpawnResult(false, player.Status, ErrorCodes.RespawnNotReady, null);
-        }
-
-        var respawned = await TryRespawnAsync(playerId, now, ct);
-        return respawned is null
-            ? new ConfirmSpawnResult(false, null, ErrorCodes.RespawnNotReady, null)
-            : new ConfirmSpawnResult(true, respawned.Status, null, respawned.ProtectedUntil);
-    }
-
-    private async Task<Player?> TryRespawnAsync(string playerId, DateTime now, CancellationToken ct)
-    {
-        var player = await db.Players.AsNoTracking().SingleOrDefaultAsync(p => p.Id == playerId, ct);
-        if (player is null)
-        {
-            return null;
-        }
-
-        var session = await db.Sessions.AsNoTracking().SingleAsync(s => s.Id == player.SessionId, ct);
         var protection = session.Config.SpawnProtectionSeconds;
         var status = protection > 0 ? PlayerStatus.Protected : PlayerStatus.Alive;
         DateTime? protectedUntil = protection > 0 ? now.AddSeconds(protection) : null;
-
         var changed = await db.Players
-            .Where(p => p.Id == playerId && p.Status == PlayerStatus.Respawning && p.RespawnAt <= now)
+            .Where(p => p.Id == playerId && p.Status == PlayerStatus.Respawning)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(p => p.Status, status)
                 .SetProperty(p => p.RespawnAt, (DateTime?)null)
                 .SetProperty(p => p.ProtectedUntil, protectedUntil), ct);
-        if (changed == 0)
-        {
-            return null;
-        }
+        if (changed == 0) return new(false, player.Status, ErrorCodes.RespawnNotReady, null);
+        await tx.CommitAsync(ct);
 
         await notifier.PlayerRespawned(session, player.Id, player.TeamId, new PlayerRespawnedEvent(player.Id, status, now, protectedUntil), ct);
         if (protectedUntil is not null)
-        {
             await notifier.PlayerStateChanged(session, player.Id, player.TeamId, new PlayerStateEvent(player.Id, status, protectedUntil), ct);
-        }
-
-        player.Status = status;
-        player.RespawnAt = null;
-        player.ProtectedUntil = protectedUntil;
-        return player;
+        return new(true, status, null, protectedUntil);
     }
 
     private async Task TryEndProtectionAsync(string playerId, DateTime now, CancellationToken ct)

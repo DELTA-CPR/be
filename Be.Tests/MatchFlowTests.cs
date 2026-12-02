@@ -12,6 +12,70 @@ namespace Be.Tests;
 public sealed class MatchFlowTests(GameFactory factory)
 {
     [Fact]
+    public async Task Timer_home_scan_is_immediate_validated_and_protected()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnSeconds = 30, SpawnProtectionSeconds = 5 });
+        await m.Fire("Anna", m.ShotAt("Cyril"));
+        foreach (var marker in new[] { 11, 49 })
+            Assert.Equal(ErrorCodes.NotASpawnMarker, (await m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", marker)).Reason);
+        Assert.Equal(ErrorCodes.WrongTeamSpawn, (await m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 40)).Reason);
+        var result = await m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41);
+        Assert.True(result.Confirmed);
+        Assert.Equal(PlayerStatus.Protected, result.State);
+        Assert.NotNull(result.ProtectedUntil);
+        Assert.Equal(ErrorCodes.RespawnNotReady, (await m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41)).Reason);
+        await m["Cyril"].WaitFor<PlayerRespawnedEvent>("PlayerRespawned");
+        Assert.Equal(1, m["Cyril"].Count("PlayerRespawned"));
+    }
+
+    [Fact]
+    public async Task Invalidated_link_and_ended_match_cannot_respawn()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnSeconds = 30 });
+        await m.Fire("Anna", m.ShotAt("Cyril"));
+        await factory.WithDbAsync(db => db.Players.Where(p => p.Id == m.Id("Cyril"))
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DeviceLinkId, Guid.NewGuid())));
+        await Assert.ThrowsAsync<HubException>(() => m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41));
+        await m.Fire("Bob", m.ShotAt("Dana"));
+        await m.Admin.Invoke("EndGame");
+        Assert.Equal(ErrorCodes.SessionNotActive, (await m["Dana"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41)).Reason);
+        Assert.Equal(PlayerStatus.Respawning, (await m.PlayerState("Dana")).Status);
+    }
+
+    [Fact]
+    public async Task Concurrent_timer_and_scans_emit_one_respawn()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnSeconds = 30 });
+        await m.Fire("Anna", m.ShotAt("Cyril"));
+        await factory.WithDbAsync(db => db.Players.Where(p => p.Id == m.Id("Cyril"))
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.RespawnAt, DateTime.UtcNow.AddSeconds(-1))));
+        await using var other = new TestClient(factory, "second-device-connection", m["Cyril"].Token, m.Id("Cyril"));
+        await other.StartAsync();
+        await Task.WhenAll(m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41),
+            other.Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41));
+        await m["Cyril"].WaitFor<PlayerRespawnedEvent>("PlayerRespawned");
+        await Task.Delay(300);
+        Assert.Equal(1, m["Cyril"].Count("PlayerRespawned"));
+        Assert.Equal(PlayerStatus.Alive, (await m.PlayerState("Cyril")).Status);
+    }
+
+    [Fact]
+    public async Task Neutral_spawn_is_valid_and_match_end_serializes_with_scan()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnSeconds = 30 }, start: false);
+        await m.Admin.Invoke<SpawnPointInfo>("RegisterSpawnPoint", new RegisterSpawnPointRequest(42, "Neutral", null));
+        await m.Admin.Invoke("StartGame");
+        await m.Fire("Anna", m.ShotAt("Cyril"));
+        Assert.True((await m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 42)).Confirmed);
+        await m.Fire("Bob", m.ShotAt("Dana"));
+        var scan = m["Dana"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41);
+        await m.Admin.Invoke("EndGame");
+        var result = await scan;
+        Assert.Equal(result.Confirmed ? PlayerStatus.Alive : PlayerStatus.Respawning, (await m.PlayerState("Dana")).Status);
+        Assert.Equal(ErrorCodes.SessionNotActive, (await m["Dana"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41)).Reason);
+    }
+
+    [Fact]
     public async Task Timer_respawn_restores_alive_and_notifies_everyone()
     {
         await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnSeconds = 1 });
@@ -44,9 +108,9 @@ public sealed class MatchFlowTests(GameFactory factory)
     }
 
     [Fact]
-    public async Task Qr_mode_requires_scanning_own_team_spawn_after_respawnAt()
+    public async Task Qr_mode_allows_immediate_own_team_scan()
     {
-        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnMode = RespawnMode.Qr, RespawnSeconds = 0 });
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnMode = RespawnMode.Qr, RespawnSeconds = 30 });
 
         await m.Fire("Anna", m.ShotAt("Cyril"));
         var hit = await m["Cyril"].WaitFor<PlayerHitEvent>("PlayerHit");

@@ -45,7 +45,7 @@ public enum RespawnMode
     /// <summary>The server respawns the player automatically at <c>respawnAt</c>.</summary>
     Timer,
 
-    /// <summary>The player must scan a spawn point marker (<c>ConfirmSpawn</c>) once <c>respawnAt</c> has passed.</summary>
+    /// <summary>The player must scan a spawn point marker (<c>ConfirmSpawn</c>) immediately, without waiting for <c>respawnAt</c>.</summary>
     Qr,
 }
 

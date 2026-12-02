@@ -261,7 +261,7 @@ The shooter is not part of the request; it comes from the connection.
 
 ### 5.6 `ConfirmSpawn(spawnMarkerId)`
 
-Optional, enabled by `requireSpawnConfirmation` in the configuration (Section 8.3). The client sends the ID of the spawn marker it has just detected. Result: `{ "confirmed": true, "state": "alive" }` or a failure code (`NOT_A_SPAWN_MARKER`, `WRONG_TEAM_SPAWN`, `RESPAWN_NOT_READY`).
+Available in both timer and QR modes, immediately after elimination (Section 8.3). The client sends the ID of the spawn marker it has just detected. Result: `{ "confirmed": true, "state": "alive" }` or a failure code (`NOT_A_SPAWN_MARKER`, `WRONG_TEAM_SPAWN`, `RESPAWN_NOT_READY`).
 
 ### 5.7 Admin methods
 
@@ -374,7 +374,7 @@ When a hit is accepted, the server writes to the database first, then sends `Pla
 | `respawnSeconds` | Server-side respawn delay. |
 | `matchDurationSeconds` | Optional; `null` for no limit. |
 | `maxTargetsPerShot` | Upper bound for `targets` in one `Fire`. |
-| `requireSpawnConfirmation` | If true, the player must call `ConfirmSpawn` after the timer expires (Section 8.3). |
+| `requireSpawnConfirmation` | Legacy proposal field; the implemented respawnMode selects automatic timer or scan-only behavior. |
 | `spawnProtectionSeconds` | Duration of the `protected` state after respawning (0 disables it). |
 | `eliminationVisibility` | `all`, `team` (victim's team only) or `victim` (only the eliminated player). Controls who receives `PlayerEliminated` and `PlayerRespawned`. |
 
@@ -434,7 +434,7 @@ The server cannot verify camera footage, so a hit is a client-reported event. Th
 - A hit sets the player to `respawning` and stores `hitAt` and `respawnAt = hitAt + respawnSeconds`, using the server clock.
 - While `respawning`, `Fire` returns `SHOOTER_NOT_ALIVE` and the player cannot be hit.
 - When `respawnAt` is reached the server sets the player to `alive` (or `protected` if `spawnProtectionSeconds > 0`) and sends `PlayerRespawned`.
-- If `requireSpawnConfirmation` is true, the status stays `respawning` after the timer expires until a valid `ConfirmSpawn` arrives. The proposal leaves this requirement open (Section 10.3); it is modeled here as an off-by-default option.
+- In `qr` mode, the status stays `respawning` until a valid `ConfirmSpawn` arrives. In both modes, a valid home scan respawns immediately; `respawnAt` only controls automatic timer eligibility.
 
 ### 8.4 Respawn timer implementation
 
@@ -470,7 +470,7 @@ REST errors use HTTP status codes and ProblemDetails (Section 3.1). Hub invocati
 | `NICKNAME_TAKEN` | `RegisterPlayer`, `UpdatePlayer` | Duplicate nickname |
 | `NOT_A_SPAWN_MARKER` | `ConfirmSpawn` | Marker is not a spawn point |
 | `WRONG_TEAM_SPAWN` | `ConfirmSpawn` | Spawn point assigned to another team |
-| `RESPAWN_NOT_READY` | `ConfirmSpawn` | Respawn timer has not expired |
+| `RESPAWN_NOT_READY` | `ConfirmSpawn` | Player is no longer eliminated |
 
 ---
 
@@ -503,3 +503,5 @@ REST errors use HTTP status codes and ProblemDetails (Section 3.1). Hub invocati
 4. Server sends `PlayerHit` to each eliminated player and `PlayerEliminated` according to `eliminationVisibility`.
 5. Server returns the `ShotResult` to the shooter, who shows a hit marker.
 6. After `respawnSeconds` the sweeper sets each eliminated player to `alive` and the server sends `PlayerRespawned`.
+
+Home scans: `ConfirmSpawn` works immediately in timer and QR modes. The server verifies the current device link, active match, eliminated player, and own-team or neutral spawn. `respawnAt` is the automatic deadline, not a scan restriction. Session and player row locks serialize scans, timer sweeps, and match termination; only the winning respawn emits events.

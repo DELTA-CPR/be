@@ -114,5 +114,7 @@ With `friendlyFire: true` a teammate hit **eliminates** the target. It is record
 
 - **Hit:** status becomes `respawning`, with `hitAt = now` and `respawnAt = now + respawnSeconds` (server clock, millisecond precision; the default is 10 seconds).
 - **`timer` mode:** the `RespawnSweeper` hosted service (every 250 ms, conditional UPDATEs, safe on multiple instances) sets the player `alive`, or `protected` when `spawnProtectionSeconds > 0`. It then sends `PlayerRespawned`, plus `PlayerStateChanged { status: "protected", until }`. When the protection ends it sends `PlayerStateChanged { status: "alive" }`.
-- **`qr` mode:** `PlayerHit.respawnAt` is the earliest moment the player can call `ConfirmSpawn(spawnMarkerId)` with their own team's (or a neutral) spawn marker. Failure reasons: `NOT_A_SPAWN_MARKER`, `WRONG_TEAM_SPAWN`, `RESPAWN_NOT_READY`.
+- **`qr` mode:** Players can immediately call `ConfirmSpawn(spawnMarkerId)` in either mode with their own team's (or a neutral) spawn marker. Failure reasons: `NOT_A_SPAWN_MARKER`, `WRONG_TEAM_SPAWN`, `RESPAWN_NOT_READY`.
 - **Fire button:** unlock it on `PlayerRespawned` (a `protected` player may shoot but cannot be hit).
+
+Home scans: `ConfirmSpawn` works immediately in timer and QR modes. The server verifies the current device link, active match, eliminated player, and own-team or neutral spawn. `respawnAt` is the automatic deadline, not a scan restriction. Session and player row locks serialize scans, timer sweeps, and match termination; only the winning respawn emits events.
