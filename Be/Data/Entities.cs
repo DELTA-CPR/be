@@ -32,7 +32,8 @@ public class SessionConfig
 {
     public double CrosshairSize { get; set; } = 0.12;
     public int FireWindowMs { get; set; } = 150;
-    public int RespawnSeconds { get; set; } = 300;
+    /// <summary>Seconds until the server automatically respawns an eliminated player.</summary>
+    public int RespawnSeconds { get; set; } = 10;
     public int? MatchDurationSeconds { get; set; } = 1800;
     public int MaxTargetsPerShot { get; set; } = 8;
     public RespawnMode RespawnMode { get; set; } = RespawnMode.Timer;

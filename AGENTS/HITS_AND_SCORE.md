@@ -112,7 +112,7 @@ With `friendlyFire: true` a teammate hit **eliminates** the target. It is record
 
 ## Respawn (interface with Stas)
 
-- **Hit:** status becomes `respawning`, with `hitAt = now` and `respawnAt = now + respawnSeconds` (server clock, millisecond precision).
+- **Hit:** status becomes `respawning`, with `hitAt = now` and `respawnAt = now + respawnSeconds` (server clock, millisecond precision; the default is 10 seconds).
 - **`timer` mode:** the `RespawnSweeper` hosted service (every 250 ms, conditional UPDATEs, safe on multiple instances) sets the player `alive`, or `protected` when `spawnProtectionSeconds > 0`. It then sends `PlayerRespawned`, plus `PlayerStateChanged { status: "protected", until }`. When the protection ends it sends `PlayerStateChanged { status: "alive" }`.
 - **`qr` mode:** `PlayerHit.respawnAt` is the earliest moment the player can call `ConfirmSpawn(spawnMarkerId)` with their own team's (or a neutral) spawn marker. Failure reasons: `NOT_A_SPAWN_MARKER`, `WRONG_TEAM_SPAWN`, `RESPAWN_NOT_READY`.
 - **Fire button:** unlock it on `PlayerRespawned` (a `protected` player may shoot but cannot be hit).

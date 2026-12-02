@@ -84,7 +84,7 @@ public sealed class TestMatch : IAsyncDisposable
     {
         CrosshairSize = 0.12,
         FireWindowMs = 150,
-        RespawnSeconds = 300,
+        RespawnSeconds = 10,
         MatchDurationSeconds = 1800,
         MaxTargetsPerShot = 8,
         RespawnMode = RespawnMode.Timer,

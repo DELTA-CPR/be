@@ -358,7 +358,7 @@ When a hit is accepted, the server writes to the database first, then sends `Pla
 {
   "crosshairSize": 0.12,
   "fireWindowMs": 150,
-  "respawnSeconds": 300,
+  "respawnSeconds": 10,
   "matchDurationSeconds": 1800,
   "maxTargetsPerShot": 8,
   "requireSpawnConfirmation": false,
