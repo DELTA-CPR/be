@@ -7,6 +7,7 @@ public static class Mapping
 {
     public static GameConfig ToContract(this SessionConfig c) => new()
     {
+        AllowBaseScanRespawn = c.AllowBaseScanRespawn,
         CrosshairSize = c.CrosshairSize,
         FireWindowMs = c.FireWindowMs,
         RespawnSeconds = c.RespawnSeconds,
@@ -20,6 +21,7 @@ public static class Mapping
 
     public static SessionConfig ToEntity(this GameConfig c) => new()
     {
+        AllowBaseScanRespawn = c.AllowBaseScanRespawn,
         CrosshairSize = c.CrosshairSize,
         FireWindowMs = c.FireWindowMs,
         RespawnSeconds = c.RespawnSeconds,

@@ -82,6 +82,7 @@ public sealed class RespawnService(GameDbContext db, GameNotifier notifier, Matc
         }
         if (spawnMarkerId is { } marker)
         {
+            if (!session.Config.AllowBaseScanRespawn) return new(false, player.Status, ErrorCodes.SpawnConfirmationDisabled, null);
             var spawn = await db.SpawnPoints.AsNoTracking()
                 .SingleOrDefaultAsync(s => s.SessionId == session.Id && s.MarkerId == marker, ct);
             if (spawn is null) return new(false, player.Status, ErrorCodes.NotASpawnMarker, null);

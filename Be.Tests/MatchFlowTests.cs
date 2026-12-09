@@ -12,6 +12,18 @@ namespace Be.Tests;
 public sealed class MatchFlowTests(GameFactory factory)
 {
     [Fact]
+    public async Task Disabled_base_scan_preserves_automatic_respawn()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { AllowBaseScanRespawn = false, RespawnSeconds = 1 });
+        Assert.False((await m.State(m.Admin)).Config.AllowBaseScanRespawn);
+        await m.Fire("Anna", m.ShotAt("Cyril"));
+        Assert.Equal(ErrorCodes.SpawnConfirmationDisabled,
+            (await m["Cyril"].Invoke<ConfirmSpawnResult>("ConfirmSpawn", 41)).Reason);
+        await m["Cyril"].WaitFor<PlayerRespawnedEvent>("PlayerRespawned", timeoutMs: 5000);
+        Assert.Equal(PlayerStatus.Alive, (await m.PlayerState("Cyril")).Status);
+    }
+
+    [Fact]
     public async Task Timer_home_scan_is_immediate_validated_and_protected()
     {
         await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnSeconds = 30, SpawnProtectionSeconds = 5 });

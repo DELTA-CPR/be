@@ -36,6 +36,7 @@ public class SessionConfig
     public int RespawnSeconds { get; set; } = 10;
     public int? MatchDurationSeconds { get; set; } = 1800;
     public int MaxTargetsPerShot { get; set; } = 8;
+    public bool AllowBaseScanRespawn { get; set; } = true;
     public RespawnMode RespawnMode { get; set; } = RespawnMode.Timer;
     public int SpawnProtectionSeconds { get; set; }
     public EliminationVisibility EliminationVisibility { get; set; } = EliminationVisibility.All;

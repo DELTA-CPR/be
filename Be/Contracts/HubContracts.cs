@@ -6,6 +6,7 @@ namespace Be.Contracts;
 
 public sealed record GameConfig
 {
+    public bool AllowBaseScanRespawn { get; init; } = true;
     public double CrosshairSize { get; init; }
     public int FireWindowMs { get; init; }
     public int RespawnSeconds { get; init; }

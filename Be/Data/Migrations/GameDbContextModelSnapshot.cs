@@ -130,6 +130,8 @@ namespace Be.Data.Migrations
                         {
                             b1.IsRequired();
 
+                            b1.Property<bool>("AllowBaseScanRespawn").HasColumnType("boolean");
+
                             b1.Property<double>("CrosshairSize")
                                 .HasColumnType("double precision");
 
