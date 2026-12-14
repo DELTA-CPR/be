@@ -44,8 +44,21 @@ jobs:
                     "-targetdir:CoverageReport" \
                     "-reporttypes:Html;TextSummary;MarkdownSummaryGithub"
 
+            - name: Generate filtered coverage report
+              run: |
+                  reportgenerator \
+                    "-reports:TestResults/**/coverage.cobertura.xml" \
+                    "-targetdir:CoverageReport/Filtered" \
+                    "-reporttypes:Html;TextSummary;MarkdownSummaryGithub" \
+                    "-classfilters:-Microsoft.AspNetCore.OpenApi.Generated*"
+
             - name: Publish coverage summary
-              run: cat CoverageReport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+              run: |
+                  echo "## Full backend coverage" >> "$GITHUB_STEP_SUMMARY"
+                  cat CoverageReport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+                  echo "## Coverage excluding generated OpenAPI code" >> "$GITHUB_STEP_SUMMARY"
+                  cat CoverageReport/Filtered/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
             - name: Upload test results
               if: always()
