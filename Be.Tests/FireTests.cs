@@ -382,4 +382,81 @@ public sealed class FireTests(GameFactory factory)
 
             return await db.SaveChangesAsync();
         });
+
+    // EC-BE-010
+    [Fact]
+    public async Task Two_valid_enemy_targets_in_one_shot_score_two_points()
+    {
+        await using var m = await TestMatch.StartAsync(factory);
+
+        var result = await m.Fire(
+            "Anna", m.ShotAt("Cyril", "Dana"));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(2, result.Targets.Count);
+
+        Assert.Equal(PlayerStatus.Respawning,
+            (await m.PlayerState("Cyril")).Status);
+
+        Assert.Equal(PlayerStatus.Respawning,
+            (await m.PlayerState("Dana")).Status);
+
+        Assert.Equal(2, (await m.Score()).Of("blue"));
+        Assert.Equal(0, (await m.Score()).Of("red"));
+
+        Assert.Equal(2,
+            await factory.CountEliminationsAsync(m.SessionId));
+    }
+
+    // EC-BE-026
+    [Fact]
+    public async Task Retry_after_match_end_returns_original_result()
+    {
+        await using var m = await TestMatch.StartAsync(factory);
+
+        var request = m.ShotAt("Cyril");
+        var original = await m.Fire("Anna", request);
+
+        Assert.True(original.Accepted);
+
+        await m.Admin.Invoke("EndGame");
+
+        var retry = await m.Fire("Anna", request);
+
+        Assert.True(retry.Duplicate);
+        Assert.True(retry.Accepted);
+
+        Assert.Equal(
+            original.Targets.Single().RespawnAt,
+            retry.Targets.Single().RespawnAt);
+
+        Assert.Equal(1, (await m.Score()).Of("blue"));
+
+        Assert.Equal(1,
+            await factory.CountEliminationsAsync(m.SessionId));
+    }
+
+    // EC-BE-025
+    [Fact]
+    public async Task Shot_with_future_timestamp_is_rejected()
+    {
+        await using var m = await TestMatch.StartAsync(factory);
+
+        var request = m.ShotAt("Cyril") with
+        {
+            Timestamp = DateTime.UtcNow.AddSeconds(10)
+        };
+
+        var result = await m.Fire("Anna", request);
+
+        Assert.False(result.Accepted);
+        Assert.Equal(
+            ErrorCodes.TimestampOutOfRange,
+            result.ShotRejectedReason);
+
+        Assert.Equal(PlayerStatus.Alive,
+            (await m.PlayerState("Cyril")).Status);
+
+        Assert.Equal(0, (await m.Score()).Of("blue"));
+    }
 }

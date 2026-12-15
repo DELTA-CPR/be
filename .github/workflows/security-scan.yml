@@ -1,0 +1,45 @@
+name: Backend Security Scan
+
+on:
+    push:
+    pull_request:
+    workflow_dispatch:
+    schedule:
+        - cron: '0 6 * * 1'
+
+permissions:
+    contents: read
+
+jobs:
+    security-scan:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v5
+
+            - name: Setup .NET
+              uses: actions/setup-dotnet@v5
+              with:
+                  dotnet-version: '10.0.x'
+
+            - name: Restore dependencies
+              run: dotnet restore Be.slnx
+
+            - name: Scan vulnerable dependencies
+              run: |
+                  dotnet package list --vulnerable --include-transitive 2>&1 | tee security-report.txt
+
+            - name: Publish security summary
+              run: |
+                  echo "## Dependency Security Scan" >> "$GITHUB_STEP_SUMMARY"
+                  echo '```text' >> "$GITHUB_STEP_SUMMARY"
+                  cat security-report.txt >> "$GITHUB_STEP_SUMMARY"
+                  echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload security report
+              if: always()
+              uses: actions/upload-artifact@v6
+              with:
+                  name: backend-security-report
+                  path: security-report.txt

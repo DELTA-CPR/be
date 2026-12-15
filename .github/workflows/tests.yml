@@ -1,0 +1,75 @@
+name: Backend Tests
+
+on:
+    push:
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    backend-tests:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v5
+
+            - name: Setup .NET
+              uses: actions/setup-dotnet@v5
+              with:
+                  dotnet-version: '10.0.x'
+
+            - name: Restore dependencies
+              run: dotnet restore Be.slnx
+
+            - name: Build backend
+              run: dotnet build Be.slnx --no-restore
+
+            - name: Run tests with coverage
+              run: >
+                  dotnet test Be.slnx --no-build
+                  --collect:"XPlat Code Coverage"
+                  --logger trx
+                  --results-directory TestResults
+
+            - name: Install ReportGenerator
+              run: dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3
+
+            - name: Generate coverage report
+              run: |
+                  reportgenerator \
+                    "-reports:TestResults/**/coverage.cobertura.xml" \
+                    "-targetdir:CoverageReport" \
+                    "-reporttypes:Html;TextSummary;MarkdownSummaryGithub"
+
+            - name: Generate filtered coverage report
+              run: |
+                  reportgenerator \
+                    "-reports:TestResults/**/coverage.cobertura.xml" \
+                    "-targetdir:CoverageReport/Filtered" \
+                    "-reporttypes:Html;TextSummary;MarkdownSummaryGithub" \
+                    "-classfilters:-Microsoft.AspNetCore.OpenApi.Generated*"
+
+            - name: Publish coverage summary
+              run: |
+                  echo "## Full backend coverage" >> "$GITHUB_STEP_SUMMARY"
+                  cat CoverageReport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+                  echo "## Coverage excluding generated OpenAPI code" >> "$GITHUB_STEP_SUMMARY"
+                  cat CoverageReport/Filtered/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload test results
+              if: always()
+              uses: actions/upload-artifact@v6
+              with:
+                  name: backend-test-results
+                  path: TestResults/
+
+            - name: Upload coverage report
+              if: always()
+              uses: actions/upload-artifact@v6
+              with:
+                  name: backend-coverage-report
+                  path: CoverageReport/
