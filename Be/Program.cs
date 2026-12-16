@@ -107,6 +107,11 @@ else
     app.UseHttpsRedirection();
 }
 
+app.UseStaticFiles(new StaticFileOptions
+{
+    // Keep the published contact usable even with JavaScript disabled.
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache, no-transform"
+});
 app.UseAuthentication();
 app.UseAuthorization();
 

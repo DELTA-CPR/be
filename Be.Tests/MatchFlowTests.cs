@@ -12,6 +12,63 @@ namespace Be.Tests;
 public sealed class MatchFlowTests(GameFactory factory)
 {
     [Fact]
+    public async Task Admin_selects_pool_and_players_compete_for_a_random_pickup()
+    {
+        await using var m = await TestMatch.StartAsync(factory, start: false);
+        await Assert.ThrowsAsync<HubException>(() => m["Anna"].Invoke("RegisterPowerUp", 45, "random"));
+        await m.Admin.Invoke("SetEnabledPowerUps", (object)new[] { "barrier" });
+        await m.Admin.Invoke("RegisterPowerUp", 45, "random");
+        await m.Admin.Invoke("RegisterPowerUp", 46, "shield");
+        await Assert.ThrowsAsync<HubException>(() => m.Admin.Invoke("RegisterPowerUp", 41, "random"));
+        await Assert.ThrowsAsync<HubException>(() => m.Admin.Invoke("RegisterSpawnPoint",
+            new RegisterSpawnPointRequest(45, "duplicate", null)));
+        var state = await m.State(m.Admin);
+        Assert.Equal(2, state.PowerUpMarkers.Count);
+        Assert.Equal("barrier", Assert.Single(state.EnabledPowerUps));
+        await m.Admin.Invoke("StartGame");
+        await Assert.ThrowsAsync<HubException>(() => m.Admin.Invoke("SetEnabledPowerUps", (object)Array.Empty<string>()));
+        await Assert.ThrowsAsync<HubException>(() => m["Anna"].Invoke<PowerUpInfo>("CollectPowerUp", 46));
+        async Task<string?> Collect(TestClient client)
+        {
+            try { return (await client.Invoke<PowerUpInfo>("CollectPowerUp", 45)).Id; }
+            catch (HubException) { return null; }
+        }
+        var results = await Task.WhenAll(Collect(m["Anna"]), Collect(m["Cyril"]));
+        Assert.Equal("barrier", Assert.Single(results, r => r != null));
+    }
+
+    [Fact]
+    public async Task Home_only_mode_requires_a_reachable_base_for_each_team()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnMode = RespawnMode.Qr }, start: false);
+        await factory.WithDbAsync(db => db.SpawnPoints.Where(p => p.SessionId == m.SessionId && p.TeamId == "red")
+            .ExecuteDeleteAsync());
+        var error = await Assert.ThrowsAsync<HubException>(() => m.Admin.Invoke("StartGame"));
+        Assert.Contains("HOME_BASE_REQUIRED", error.Message);
+        await m.Admin.Invoke<SpawnPointInfo>("RegisterSpawnPoint", new RegisterSpawnPointRequest(42, "Neutral", null));
+        await m.Admin.Invoke("StartGame");
+        Assert.Equal(SessionStatus.Running, (await m.State(m.Admin)).Status);
+    }
+
+    [Fact]
+    public async Task Shield_is_granted_once_by_a_valid_home_scan()
+    {
+        await using var m = await TestMatch.StartAsync(factory, c => c with { RespawnMode = RespawnMode.Qr });
+        Assert.Contains((await m.State(m.Admin)).HomePowerUps, item => item.Id == "shield");
+        await m.Fire("Anna", m.ShotAt("Cyril"));
+        var client = m["Cyril"];
+        Task<ConfirmSpawnResult> Scan(int marker, string effect) =>
+            client.Invoke<ConfirmSpawnResult>("ConfirmSpawnWithPowerUp", marker, effect);
+        Assert.Equal("UNKNOWN_POWER_UP", (await Scan(41, "missing")).Reason);
+        Assert.Equal(ErrorCodes.WrongTeamSpawn, (await Scan(40, "shield")).Reason);
+        var shield = await Scan(41, "shield");
+        Assert.True(shield.Confirmed);
+        Assert.Equal(PlayerStatus.Protected, shield.State);
+        Assert.NotNull((await m.PlayerState("Cyril")).ProtectedUntil);
+        Assert.Equal(ErrorCodes.RespawnNotReady, (await Scan(41, "shield")).Reason);
+    }
+
+    [Fact]
     public async Task Disabled_base_scan_preserves_automatic_respawn()
     {
         await using var m = await TestMatch.StartAsync(factory, c => c with { AllowBaseScanRespawn = false, RespawnSeconds = 1 });

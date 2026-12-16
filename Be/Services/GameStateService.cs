@@ -36,6 +36,12 @@ public sealed class GameStateService(GameDbContext db, ScoreService scores, Time
             SessionId = session.Id,
             Status = session.Status,
             Config = session.Config.ToContract(),
+            HomePowerUps = session.Config.AllowBaseScanRespawn ? HomePowerUps.Available(session).Select(p => p.Info).ToArray() : [],
+            EnabledPowerUps = HomePowerUps.Available(session).Select(p => p.Info.Id).ToArray(),
+            PowerUpCatalog = HomePowerUps.Menu,
+            PowerUpMarkers = caller.IsAdmin && session.Status == SessionStatus.Lobby
+                ? await db.PowerUpMarkers.Where(p => p.SessionId == session.Id).OrderBy(p => p.MarkerId)
+                    .Select(p => new PowerUpMarkerInfo(p.MarkerId, p.EffectId)).ToListAsync(ct) : [],
             Self = self?.ToState(),
             Players = visible.Select(p => p.ToState()).ToList(),
             Score = await scores.GetAsync(session.Id, ct),

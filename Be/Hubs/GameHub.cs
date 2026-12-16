@@ -71,6 +71,11 @@ public sealed class GameHub(
 
     public Task<ConfirmSpawnResult> ConfirmSpawn(int spawnMarkerId) => respawn.ConfirmSpawnAsync(Caller, spawnMarkerId, Aborted);
 
+    public Task<ConfirmSpawnResult> ConfirmSpawnWithPowerUp(int spawnMarkerId, string powerUpId) =>
+        respawn.ConfirmSpawnAsync(Caller, spawnMarkerId, Aborted, powerUpId);
+
+    public Task<PowerUpInfo> CollectPowerUp(int markerId) => respawn.CollectPowerUpAsync(Caller, markerId, Aborted);
+
     // ---------- Admin only ----------
 
     public Task<PlayerRegistration> RegisterPlayer(RegisterPlayerRequest request) =>
@@ -82,6 +87,13 @@ public sealed class GameHub(
 
     public Task<SpawnPointInfo> RegisterSpawnPoint(RegisterSpawnPointRequest request) =>
         lobby.RegisterSpawnPointAsync(Admin().SessionId, request, Aborted);
+
+    public Task SetEnabledPowerUps(string[] ids) => lobby.SetEnabledPowerUpsAsync(Admin().SessionId, ids, Aborted);
+
+    public Task RegisterPowerUp(int markerId, string effectId) =>
+        lobby.RegisterPowerUpAsync(Admin().SessionId, markerId, effectId, Aborted);
+
+    public Task RemovePowerUp(int markerId) => lobby.RemovePowerUpAsync(Admin().SessionId, markerId, Aborted);
 
     public Task RemoveSpawnPoint(string spawnPointId) => lobby.RemoveSpawnPointAsync(Admin().SessionId, spawnPointId, Aborted);
 

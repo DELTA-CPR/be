@@ -105,6 +105,9 @@ namespace Be.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.PrimitiveCollection<string[]>("EnabledPowerUps")
+                        .HasColumnType("text[]");
+
                     b.Property<string>("EndReason")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
@@ -130,7 +133,8 @@ namespace Be.Data.Migrations
                         {
                             b1.IsRequired();
 
-                            b1.Property<bool>("AllowBaseScanRespawn").HasColumnType("boolean");
+                            b1.Property<bool>("AllowBaseScanRespawn")
+                                .HasColumnType("boolean");
 
                             b1.Property<double>("CrosshairSize")
                                 .HasColumnType("double precision");
@@ -227,6 +231,24 @@ namespace Be.Data.Migrations
                     b.HasIndex("Status", "RespawnAt");
 
                     b.ToTable("Players");
+                });
+
+            modelBuilder.Entity("Be.Data.PowerUpMarker", b =>
+                {
+                    b.Property<string>("SessionId")
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("MarkerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EffectId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("SessionId", "MarkerId");
+
+                    b.ToTable("PowerUpMarkers");
                 });
 
             modelBuilder.Entity("Be.Data.ShotRecord", b =>
@@ -334,6 +356,15 @@ namespace Be.Data.Migrations
                         .WithMany()
                         .HasForeignKey("SessionId", "TeamId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Be.Data.PowerUpMarker", b =>
+                {
+                    b.HasOne("Be.Data.GameSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

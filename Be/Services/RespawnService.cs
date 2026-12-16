@@ -53,11 +53,11 @@ public sealed class RespawnService(GameDbContext db, GameNotifier notifier, Matc
         }
     }
 
-    public Task<ConfirmSpawnResult> ConfirmSpawnAsync(CallerIdentity caller, int spawnMarkerId, CancellationToken ct = default)
-        => TryRespawnAsync(caller.RequireLinkedPlayer(), time.UtcNow(), ct, caller, spawnMarkerId);
+    public Task<ConfirmSpawnResult> ConfirmSpawnAsync(CallerIdentity caller, int spawnMarkerId, CancellationToken ct = default, string? powerUpId = null)
+        => TryRespawnAsync(caller.RequireLinkedPlayer(), time.UtcNow(), ct, caller, spawnMarkerId, powerUpId);
 
     private async Task<ConfirmSpawnResult> TryRespawnAsync(string playerId, DateTime now, CancellationToken ct,
-        CallerIdentity? caller = null, int? spawnMarkerId = null)
+        CallerIdentity? caller = null, int? spawnMarkerId = null, string? powerUpId = null)
     {
         var sessionId = caller?.SessionId ?? await db.Players.AsNoTracking()
             .Where(p => p.Id == playerId).Select(p => p.SessionId).SingleOrDefaultAsync(ct);
@@ -99,19 +99,56 @@ public sealed class RespawnService(GameDbContext db, GameNotifier notifier, Matc
         var protection = session.Config.SpawnProtectionSeconds;
         var status = protection > 0 ? PlayerStatus.Protected : PlayerStatus.Alive;
         DateTime? protectedUntil = protection > 0 ? now.AddSeconds(protection) : null;
-        var changed = await db.Players
-            .Where(p => p.Id == playerId && p.Status == PlayerStatus.Respawning)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(p => p.Status, status)
-                .SetProperty(p => p.RespawnAt, (DateTime?)null)
-                .SetProperty(p => p.ProtectedUntil, protectedUntil), ct);
-        if (changed == 0) return new(false, player.Status, ErrorCodes.RespawnNotReady, null);
+        HomePowerUp? effect = null;
+        if (powerUpId is not null && (effect = HomePowerUps.Available(session).FirstOrDefault(p => p.Info.Id == powerUpId)) is null)
+            return new(false, player.Status, "UNKNOWN_POWER_UP", null);
+        db.Attach(player);
+        player.Status = status;
+        player.RespawnAt = null;
+        player.ProtectedUntil = protectedUntil;
+        effect?.Apply(player, now);
+        await db.SaveChangesAsync(ct);
+        db.Entry(player).State = EntityState.Detached;
+        status = player.Status;
+        protectedUntil = player.ProtectedUntil;
         await tx.CommitAsync(ct);
 
         await notifier.PlayerRespawned(session, player.Id, player.TeamId, new PlayerRespawnedEvent(player.Id, status, now, protectedUntil), ct);
         if (protectedUntil is not null)
             await notifier.PlayerStateChanged(session, player.Id, player.TeamId, new PlayerStateEvent(player.Id, status, protectedUntil), ct);
         return new(true, status, null, protectedUntil);
+    }
+
+    public async Task<PowerUpInfo> CollectPowerUpAsync(CallerIdentity caller, int markerId, CancellationToken ct)
+    {
+        var id = caller.RequireLinkedPlayer();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = (await db.Sessions.FromSql($"""SELECT * FROM "Sessions" WHERE "Id" = {caller.SessionId} FOR SHARE""")
+            .AsNoTracking().ToListAsync(ct)).SingleOrDefault() ?? throw GameException.NotFound(ErrorCodes.SessionNotFound);
+        var player = (await db.Players.FromSql($"""SELECT * FROM "Players" WHERE "Id" = {id} AND "SessionId" = {session.Id} FOR UPDATE""")
+            .ToListAsync(ct)).SingleOrDefault();
+        if (player is null || caller.DeviceLinkId is null || player.DeviceLinkId != caller.DeviceLinkId)
+            throw GameException.Forbidden();
+        var now = time.UtcNow();
+        if (session.Status != SessionStatus.Running || session.EndsAt <= now)
+            throw GameException.Conflict(ErrorCodes.SessionNotActive);
+        if (player.Status == PlayerStatus.Respawning)
+            throw GameException.Conflict(ErrorCodes.RespawnNotReady);
+        var rows = db.PowerUpMarkers.Where(p => p.SessionId == session.Id && p.MarkerId == markerId);
+        var pickup = await rows.AsNoTracking().SingleOrDefaultAsync(ct);
+        var available = HomePowerUps.Available(session);
+        var effect = pickup?.EffectId == HomePowerUps.RandomMarker && available.Length > 0
+            ? available[Random.Shared.Next(available.Length)]
+            : available.FirstOrDefault(p => p.Info.Id == pickup?.EffectId);
+        if (effect is null
+            || await rows.ExecuteDeleteAsync(ct) != 1)
+            throw GameException.Conflict("POWER_UP_UNAVAILABLE", "This marker has no available power-up.");
+        effect.Apply(player, now);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await notifier.PlayerStateChanged(session, id, player.TeamId,
+            new PlayerStateEvent(id, player.Status, player.ProtectedUntil), ct);
+        return effect.Info;
     }
 
     private async Task TryEndProtectionAsync(string playerId, DateTime now, CancellationToken ct)

@@ -60,11 +60,19 @@ public sealed record TeamScore(string TeamId, int Eliminations);
 /// <summary>Live team totals. <see cref="Version"/> grows with every scored elimination; keep the highest seen.</summary>
 public sealed record Scoreboard(string SessionId, int Version, IReadOnlyList<TeamScore> Teams);
 
+public sealed record PowerUpMarkerInfo(int MarkerId, string EffectId);
+
+public sealed record PowerUpInfo(string Id, string Label);
+
 public sealed record GameStateSnapshot
 {
     public required string SessionId { get; init; }
     public SessionStatus Status { get; init; }
     public required GameConfig Config { get; init; }
+    public IReadOnlyList<PowerUpInfo> HomePowerUps { get; init; } = [];
+    public IReadOnlyList<string> EnabledPowerUps { get; init; } = [];
+    public IReadOnlyList<PowerUpInfo> PowerUpCatalog { get; init; } = [];
+    public IReadOnlyList<PowerUpMarkerInfo> PowerUpMarkers { get; init; } = [];
     public PlayerState? Self { get; init; }
     public required IReadOnlyList<PlayerState> Players { get; init; }
     public required Scoreboard Score { get; init; }

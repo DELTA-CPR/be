@@ -27,6 +27,14 @@ public sealed class MatchService(GameDbContext db, GameNotifier notifier, ScoreS
             throw GameException.Conflict(ErrorCodes.NotEnoughTeams, "At least two teams need at least one player each.");
         }
 
+        if (session.Config.RespawnMode == RespawnMode.Qr)
+        {
+            var bases = db.SpawnPoints.Where(p => p.SessionId == sessionId);
+            if (!session.Config.AllowBaseScanRespawn || await db.Players.AnyAsync(p => p.SessionId == sessionId
+                && !bases.Any(home => home.TeamId == null || home.TeamId == p.TeamId), ct))
+                throw GameException.Conflict("HOME_BASE_REQUIRED", "Register a home for every participating team or a neutral home.");
+        }
+
         var now = time.UtcNow();
         DateTime? endsAt = session.Config.MatchDurationSeconds is { } d ? now.AddSeconds(d) : null;
 

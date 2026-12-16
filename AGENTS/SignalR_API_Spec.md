@@ -436,6 +436,18 @@ The server cannot verify camera footage, so a hit is a client-reported event. Th
 - When `respawnAt` is reached the server sets the player to `alive` (or `protected` if `spawnProtectionSeconds > 0`) and sends `PlayerRespawned`.
 - In `qr` mode, the status stays `respawning` until a valid `ConfirmSpawn` arrives. In both modes, a valid home scan respawns immediately; `respawnAt` only controls automatic timer eligibility.
 
+In QR mode, starting a match requires base scanning to be enabled and each participating team to have a team or neutral spawn point.
+
+#### Home power-ups
+
+`GetGameState.homePowerUps` lists the available effects as objects with an `id` and a display `label`. Clients may treat a missing list as empty. A player can select one effect before scanning and call `ConfirmSpawnWithPowerUp(spawnMarkerId, powerUpId)`. The return type and events match `ConfirmSpawn`. The server validates the base and applies the effect in the same transaction as the respawn. An unknown ID returns `UNKNOWN_POWER_UP` and the player can retry. A normal scan uses `ConfirmSpawn`. Automatic respawns grant only the match's configured spawn protection.
+
+The built-in `shield` grants at least five seconds of protection. To add an effect, register its stable ID, display label and effect on the respawning player in `Be/Services/HomePowerUps.cs`. Clients render the catalog from the snapshot.
+
+#### Independent pickup markers
+
+In the lobby an admin calls `SetEnabledPowerUps(ids)`, `RegisterPowerUp(markerId, effectId)` or `RemovePowerUp(markerId)`. The reserved effect ID `random` selects uniformly from the enabled catalog at collection time. An empty selection disables all pickups. Fixed markers for disabled effects are unavailable. The admin snapshot includes marker assignments and all clients receive the catalog and enabled IDs. During the match a linked active player calls `CollectPowerUp(markerId)` and receives the granted effect ID and label. Each registered pickup is consumed once across the match.
+
 ### 8.4 Respawn timer implementation
 
 Timers must survive restarts and multiple server instances, so `respawnAt` is stored in PostgreSQL and a hosted service sweeps for expired respawns (for example every 250 to 500 ms), rather than relying on in-memory `Task.Delay`. Each sweep uses `UPDATE … WHERE status = 'respawning' AND respawn_at <= now() RETURNING …` so that only one instance handles each respawn.

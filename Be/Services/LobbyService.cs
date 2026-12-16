@@ -32,7 +32,8 @@ public sealed class LobbyService(
 
     public async Task<PlayerRegistration> RegisterPlayerAsync(string sessionId, RegisterPlayerRequest request, CancellationToken ct = default)
     {
-        var session = await LoadLobbyAsync(sessionId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = await LockLobbyAsync(sessionId, ct);
         var nickname = ValidateNickname(request.Nickname);
         await EnsureTeamAsync(session.Id, request.TeamId, ct);
         await EnsureMarkerFreeAsync(session.Id, request.MarkerId, ct);
@@ -49,6 +50,7 @@ public sealed class LobbyService(
         db.Players.Add(player);
         session.MappingVersion++;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         await BroadcastRosterAsync(session.Id, ct);
         return new PlayerRegistration(player.Id, player.Nickname, player.TeamId, player.MarkerId);
@@ -127,7 +129,8 @@ public sealed class LobbyService(
 
     public async Task<SpawnPointInfo> RegisterSpawnPointAsync(string sessionId, RegisterSpawnPointRequest request, CancellationToken ct = default)
     {
-        var session = await LoadLobbyAsync(sessionId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = await LockLobbyAsync(sessionId, ct);
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 64)
         {
             throw GameException.BadRequest(ErrorCodes.InvalidArgument, "name must be 1–64 characters.");
@@ -150,9 +153,55 @@ public sealed class LobbyService(
         db.SpawnPoints.Add(spawn);
         session.MappingVersion++;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         await BroadcastRosterAsync(sessionId, ct);
         return new SpawnPointInfo(spawn.Id, spawn.MarkerId, spawn.Name, spawn.TeamId);
+    }
+
+    public async Task RegisterPowerUpAsync(string sessionId, int markerId, string effectId, CancellationToken ct)
+    {
+        if (effectId is null || (effectId != HomePowerUps.RandomMarker && !HomePowerUps.ById.ContainsKey(effectId)))
+            throw GameException.BadRequest(ErrorCodes.InvalidArgument, "Unknown power-up.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = await LockLobbyAsync(sessionId, ct);
+        await EnsureMarkerFreeAsync(sessionId, markerId, ct);
+        db.PowerUpMarkers.Add(new() { SessionId = sessionId, MarkerId = markerId, EffectId = effectId });
+        session.MappingVersion++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await BroadcastRosterAsync(sessionId, ct);
+    }
+
+    public async Task SetEnabledPowerUpsAsync(string sessionId, string[] ids, CancellationToken ct)
+    {
+        if (ids is null || ids.Any(id => id is null || !HomePowerUps.ById.ContainsKey(id)))
+            throw GameException.BadRequest(ErrorCodes.InvalidArgument);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = await LockLobbyAsync(sessionId, ct);
+        session.EnabledPowerUps = ids.Distinct().Order().ToArray();
+        session.MappingVersion++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await BroadcastRosterAsync(sessionId, ct);
+    }
+
+    public async Task RemovePowerUpAsync(string sessionId, int markerId, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = await LockLobbyAsync(sessionId, ct);
+        await db.PowerUpMarkers.Where(p => p.SessionId == sessionId && p.MarkerId == markerId).ExecuteDeleteAsync(ct);
+        session.MappingVersion++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await BroadcastRosterAsync(sessionId, ct);
+    }
+
+    private async Task<GameSession> LockLobbyAsync(string id, CancellationToken ct)
+    {
+        var session = (await db.Sessions.FromSql($"""SELECT * FROM "Sessions" WHERE "Id" = {id} FOR UPDATE""")
+            .ToListAsync(ct)).SingleOrDefault() ?? throw GameException.NotFound(ErrorCodes.SessionNotFound);
+        return session.Status == SessionStatus.Lobby ? session : throw GameException.Conflict(ErrorCodes.WrongPhase);
     }
 
     public async Task RemoveSpawnPointAsync(string sessionId, string spawnPointId, CancellationToken ct = default)
@@ -224,6 +273,7 @@ public sealed class LobbyService(
         }
 
         if (await db.Players.AnyAsync(p => p.SessionId == sessionId && p.MarkerId == markerId, ct)
+            || await db.PowerUpMarkers.AnyAsync(p => p.SessionId == sessionId && p.MarkerId == markerId, ct)
             || await db.SpawnPoints.AnyAsync(s => s.SessionId == sessionId && s.MarkerId == markerId, ct))
         {
             throw GameException.Conflict(ErrorCodes.MarkerInUse);

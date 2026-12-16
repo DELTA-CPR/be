@@ -7,6 +7,7 @@ public class GameSession
     public required string Id { get; set; }
     public required string Code { get; set; }
     public SessionStatus Status { get; set; } = SessionStatus.Lobby;
+    public string[]? EnabledPowerUps { get; set; }
     public SessionConfig Config { get; set; } = new();
 
     /// <summary>Token subject of the admin who created the session (before the admin links a player marker).</summary>
@@ -68,6 +69,13 @@ public class Player
 
     /// <summary>Identifies the device currently linked to this player; carried in the player's token as <c>lnk</c>.</summary>
     public Guid? DeviceLinkId { get; set; }
+}
+
+public class PowerUpMarker
+{
+    public required string SessionId { get; set; }
+    public int MarkerId { get; set; }
+    public required string EffectId { get; set; }
 }
 
 public class SpawnPoint

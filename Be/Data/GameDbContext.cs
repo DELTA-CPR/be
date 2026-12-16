@@ -8,6 +8,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
     public DbSet<GameSession> Sessions => Set<GameSession>();
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<Player> Players => Set<Player>();
+    public DbSet<PowerUpMarker> PowerUpMarkers => Set<PowerUpMarker>();
     public DbSet<SpawnPoint> SpawnPoints => Set<SpawnPoint>();
     public DbSet<Elimination> Eliminations => Set<Elimination>();
     public DbSet<ShotRecord> ShotRecords => Set<ShotRecord>();
@@ -53,6 +54,13 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             e.HasIndex(p => new { p.Status, p.RespawnAt });
             e.HasOne<GameSession>().WithMany().HasForeignKey(p => p.SessionId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Team>().WithMany().HasForeignKey(p => new { p.SessionId, p.TeamId }).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PowerUpMarker>(e =>
+        {
+            e.HasKey(p => new { p.SessionId, p.MarkerId });
+            e.Property(p => p.EffectId).HasMaxLength(64);
+            e.HasOne<GameSession>().WithMany().HasForeignKey(p => p.SessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SpawnPoint>(e =>
